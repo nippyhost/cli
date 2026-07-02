@@ -1,0 +1,45 @@
+{
+  "name": "@nippyhost/cli",
+  "version": "0.1.0",
+  "description": "Publish sites to nippy.host from the terminal, CI, or Claude (via MCP). Drop a folder, get a link.",
+  "keywords": [
+    "nippy",
+    "static-hosting",
+    "deploy",
+    "mcp",
+    "claude",
+    "cli"
+  ],
+  "homepage": "https://nippy.host",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nippyhost/cli"
+  },
+  "license": "MIT",
+  "bin": {
+    "nippy": "./dist/bin.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsup"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "commander": "^14.0.0",
+    "fflate": "^0.8.2",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.17",
+    "tsup": "^8.5.0"
+  }
+}

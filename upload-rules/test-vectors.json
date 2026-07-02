@@ -1,0 +1,71 @@
+{
+  "description": "Shared drift-guard vectors asserted by BOTH the backend's file-validation.utils.spec.ts and libs/upload-rules' own spec. A rule change that touches only one implementation fails the other suite.",
+  "singleFile": [
+    {
+      "name": "index.html",
+      "size": 1024,
+      "expectError": null
+    },
+    {
+      "name": "photos/holiday/img_001.jpg",
+      "size": 5242880,
+      "expectError": null
+    },
+    {
+      "name": "",
+      "size": 10,
+      "expectError": "invalid-name"
+    },
+    {
+      "name": "../etc/passwd",
+      "size": 10,
+      "expectError": "invalid-name"
+    },
+    {
+      "name": "/absolute.html",
+      "size": 10,
+      "expectError": "invalid-name"
+    },
+    {
+      "name": "\\windows.html",
+      "size": 10,
+      "expectError": "invalid-name"
+    },
+    {
+      "name": "nul\u0000byte.html",
+      "size": 10,
+      "expectError": "invalid-name"
+    },
+    {
+      "name": "ctrl\u0001char.html",
+      "size": 10,
+      "expectError": "invalid-name"
+    },
+    {
+      "name": "del\u007fchar.html",
+      "size": 10,
+      "expectError": "invalid-name"
+    },
+    {
+      "name": "__platform/hijack.js",
+      "size": 10,
+      "expectError": "reserved-prefix"
+    },
+    {
+      "name": "negative.html",
+      "size": -1,
+      "expectError": "invalid-size"
+    },
+    {
+      "name": "huge.bin",
+      "size": 524288001,
+      "expectError": "per-file-too-large"
+    }
+  ],
+  "nameTooLongLength": 256,
+  "batch": {
+    "maxFiles": 500,
+    "maxTotalBytes": 524288000,
+    "emptyBatchIsError": true
+  }
+}
