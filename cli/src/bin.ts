@@ -13,14 +13,8 @@ import {
 } from './config';
 import { collectFiles } from './files';
 import { installMcp, runMcpServer } from './mcp/server';
+import { loginViaBrowser, OAuthLoginError, openInBrowser } from './oauth-login';
 import { VERSION } from './version';
-
-const openInBrowser = async (url: string): Promise<void> => {
-  const { exec } = await import('node:child_process');
-  const cmd =
-    process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start ""' : 'xdg-open';
-  exec(`${cmd} ${JSON.stringify(url)}`);
-};
 
 const fail = (err: unknown, json: boolean): never => {
   const message = err instanceof Error ? err.message : String(err);
@@ -55,28 +49,53 @@ const program = new Command('nippy')
   .description('Publish sites to nippy.host — drop a folder, get a link.')
   .version(VERSION);
 
+/** Validate a token (sites:read in one call), store it, and confirm. */
+const finishLogin = async (token: string): Promise<void> => {
+  const client = new NippyClient({ token, baseUrl: API_BASE, userAgent: `nippy-cli/${VERSION}` });
+  try {
+    await client.listSites();
+  } catch (err) {
+    fail(err, false);
+  }
+  const path = storeToken(token);
+  console.log(`✓ Logged in — token stored in ${path} (chmod 600).`);
+  console.log(`Manage or revoke this login any time at ${TOKEN_PAGE}.`);
+};
+
+/** The pre-OAuth flow, kept for headless/SSH machines: `nippy login --paste`. */
+const pasteLogin = async (): Promise<void> => {
+  const url = `${TOKEN_PAGE}?name=${encodeURIComponent(`CLI on ${process.env.HOSTNAME ?? require('node:os').hostname()}`)}&ref=cli`;
+  console.log(`Opening ${url}`);
+  console.log('Create a token with the "Deploy" preset, copy it, and paste it below.');
+  await openInBrowser(url);
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const token = (await rl.question('Token (nippy_…): ')).trim();
+  rl.close();
+  if (!token.startsWith('nippy_')) {
+    fail(new NippyError('validation', 'That does not look like a Nippy token (nippy_…).'), false);
+  }
+  await finishLogin(token);
+};
+
 program
   .command('login')
-  .description('Open the token page and store a pasted API token')
-  .action(async () => {
-    const url = `${TOKEN_PAGE}?name=${encodeURIComponent(`CLI on ${process.env.HOSTNAME ?? require('node:os').hostname()}`)}&ref=cli`;
-    console.log(`Opening ${url}`);
-    console.log('Create a token with the "Deploy" preset, copy it, and paste it below.');
-    await openInBrowser(url);
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    const token = (await rl.question('Token (nippy_…): ')).trim();
-    rl.close();
-    if (!token.startsWith('nippy_')) {
-      fail(new NippyError('validation', 'That does not look like a Nippy token (nippy_…).'), false);
+  .description('Log in by approving in your browser (no copy-paste); --paste for the manual flow')
+  .option('--paste', 'create a token on the dashboard and paste it (headless/SSH machines)')
+  .action(async (opts: { paste?: boolean }) => {
+    if (opts.paste) {
+      await pasteLogin();
+      return;
     }
-    const client = new NippyClient({ token, baseUrl: API_BASE, userAgent: `nippy-cli/${VERSION}` });
     try {
-      await client.listSites(); // validates token + sites:read in one call
+      const token = await loginViaBrowser();
+      await finishLogin(token);
     } catch (err) {
-      fail(err, false);
+      const message = err instanceof OAuthLoginError ? err.message : String(err);
+      fail(
+        new NippyError('auth', `${message} On a headless machine, use \`nippy login --paste\`.`),
+        false,
+      );
     }
-    const path = storeToken(token);
-    console.log(`✓ Logged in — token stored in ${path} (chmod 600).`);
   });
 
 program

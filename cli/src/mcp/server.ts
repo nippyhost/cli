@@ -6,9 +6,15 @@ import { createInterface } from 'node:readline/promises';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { NippyClient, NippyError, type LocalFile } from '@nippy/publish-sdk';
+import {
+  decodeMcpFiles,
+  NippyClient,
+  NippyError,
+  type McpToolFile,
+} from '@nippy/publish-sdk';
 
 import { API_BASE, resolveToken, storeToken, TOKEN_PAGE } from '../config';
+import { loginViaBrowser } from '../oauth-login';
 import { VERSION } from '../version';
 
 /**
@@ -39,7 +45,15 @@ const filesShape = z
   .array(
     z.object({
       path: z.string().describe('Relative path within the site, e.g. "index.html"'),
-      content: z.string().describe('UTF-8 file content'),
+      content: z
+        .string()
+        .describe('File content: UTF-8 text, or base64 when encoding is "base64"'),
+      encoding: z
+        .enum(['utf8', 'base64'])
+        .optional()
+        .describe(
+          'Set "base64" for binary files (images, PDFs, fonts). Inline limits: 4 MB decoded per file, 12 MB per call — deploy bigger files with the CLI (nippy deploy).',
+        ),
     }),
   )
   .min(1);
@@ -50,7 +64,8 @@ export const buildServer = (client: NippyClient): McpServer => {
   server.tool(
     'publish_site',
     'Publish files as a new website on nippy.site. Returns the live URL (no expiry). ' +
-      'For a single-page artifact, pass one file named index.html. ' +
+      'For a single-page artifact, pass one file named index.html. Small binaries ' +
+      '(images, PDFs) go inline with encoding="base64". ' +
       'The free plan hosts 1 live site (25 MB); errors state limits honestly — relay them.',
     {
       files: filesShape,
@@ -61,7 +76,10 @@ export const buildServer = (client: NippyClient): McpServer => {
     },
     async ({ files, name }) => {
       try {
-        const result = await client.createSite(files as LocalFile[], { name });
+        const result = await client.createSite(
+          decodeMcpFiles(files as McpToolFile[]),
+          { name },
+        );
         return asText({
           url: result.url,
           siteId: result.siteId,
@@ -80,7 +98,8 @@ export const buildServer = (client: NippyClient): McpServer => {
   server.tool(
     'update_site',
     'Update files on an existing site in place — the URL stays the same. ' +
-      'Only the listed files change; pass deletePaths to remove files.',
+      'Only the listed files change; pass deletePaths to remove files. Small ' +
+      'binaries go inline with encoding="base64".',
     {
       siteId: z.string().describe('Site id from publish_site or list_sites'),
       files: filesShape.optional(),
@@ -106,7 +125,7 @@ export const buildServer = (client: NippyClient): McpServer => {
           }
         }
         if (files?.length) {
-          await client.appendFiles(siteId, files as LocalFile[]);
+          await client.appendFiles(siteId, decodeMcpFiles(files as McpToolFile[]));
         }
         if (deletePaths?.length) {
           await client.deleteFiles(siteId, deletePaths);
@@ -280,15 +299,24 @@ export const runMcpServer = async (): Promise<void> => {
 export const installMcp = async (clientName: string): Promise<void> => {
   let token = resolveToken();
   if (!token) {
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    console.log(`No stored credential. Create a token at ${TOKEN_PAGE} (Deploy preset).`);
-    token = (await rl.question('Token (nippy_…): ')).trim();
-    rl.close();
-    if (!token.startsWith('nippy_')) {
-      console.error('That does not look like a Nippy token.');
-      process.exit(1);
+    // Browser-approval first (same consent screen as the claude.ai
+    // connector); paste stays as the headless/SSH fallback.
+    try {
+      token = await loginViaBrowser();
+      storeToken(token);
+      console.log('✓ Logged in via browser approval.');
+    } catch (err) {
+      console.log(err instanceof Error ? err.message : String(err));
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      console.log(`Fallback: create a token at ${TOKEN_PAGE} (Deploy preset) and paste it.`);
+      token = (await rl.question('Token (nippy_…): ')).trim();
+      rl.close();
+      if (!token.startsWith('nippy_')) {
+        console.error('That does not look like a Nippy token.');
+        process.exit(1);
+      }
+      storeToken(token);
     }
-    storeToken(token);
   }
 
   const entry = {

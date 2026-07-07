@@ -5,7 +5,7 @@ or Claude. Drop a folder, get a link — photos become a gallery, files become
 a download page, sites just work. Links don't expire.
 
 ```bash
-npx @nippyhost/cli login                       # one-time: opens the token page
+npx @nippyhost/cli login                       # one-time: approve in your browser, done
 npx @nippyhost/cli deploy ./dist --site demo   # → https://demo.nippy.site
 ```
 
@@ -20,7 +20,7 @@ nippy deploy ./photos --site henderson-wedding
 
 | Command | What it does |
 |---|---|
-| `nippy login` | Opens [the token page](https://nippy.host/settings/api-tokens), stores the token you paste in `~/.config/nippy/` (chmod 600) |
+| `nippy login` | Opens your browser to approve the CLI on nippy.host (OAuth, no copy-paste) and stores the resulting scoped token in `~/.config/nippy/` (chmod 600). `--paste` for headless/SSH machines |
 | `nippy deploy [path] --site <name>` | Publish a folder, single file, or zip. Existing site → updated **in place, same URL**; missing → created. `--new` forces a fresh site, `--json` for scripts |
 | `nippy sites` / `nippy sites info <name>` | List sites / show one site's files |
 | `nippy open <name>` | Open `https://<name>.nippy.site` |
@@ -39,7 +39,9 @@ npx nippy-mcp --client cursor      # Cursor
 Then just ask: *"publish this page on Nippy"*. Tools include `publish_site`,
 `update_site` (same URL, surgical file changes), `list_sites`,
 `read_site_file`, `check_site_name`, plus paid-plan tools for passwords,
-SEO meta, search-indexing, and visitor analytics.
+SEO meta, search-indexing, and visitor analytics. Small binaries (images,
+PDFs, fonts) go inline with `encoding: "base64"` — up to 4 MB per file,
+12 MB per call; use `nippy deploy` for anything bigger.
 
 ## Use in CI
 
@@ -52,7 +54,11 @@ SEO meta, search-indexing, and visitor analytics.
 
 ## Tokens & security
 
-- Create tokens at [nippy.host/settings/api-tokens](https://nippy.host/settings/api-tokens) — free account works (1 live site, 25 MB, no card).
+- `nippy login` uses the same OAuth consent screen as Nippy's AI connectors;
+  the login shows up under **Connected apps** in
+  [Settings → API & MCP](https://nippy.host/settings/api-tokens), where you can
+  disconnect it any time. For CI, create a token there instead — free account
+  works (1 live site, 25 MB, no card).
 - Tokens are **scoped** (deploy/read/manage/analytics) and revocable. They can never delete sites, touch billing, or manage your account — those need the dashboard.
 - Plan limits are enforced server-side and reported honestly: hitting one tells you exactly what the limit is.
 

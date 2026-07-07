@@ -80,7 +80,7 @@ describe('createSite', () => {
     const puts = requests.filter((r) => r.init.method === 'PUT');
     expect(puts).toHaveLength(2);
     const htmlPut = puts.find((r) => r.url.includes('index.html'))!;
-    expect((htmlPut.init.headers as Record<string, string>)['Content-Type']).toBe('text/html');
+    expect((htmlPut.init.headers as Record<string, string>)['Content-Type']).toBe('text/html; charset=utf-8');
 
     const initReq = requests.find((r) => r.url.endsWith('/sites/uploads/init'))!;
     expect((initReq.init.headers as Record<string, string>)['Authorization']).toBe(
@@ -88,8 +88,8 @@ describe('createSite', () => {
     );
     const initBody = JSON.parse(initReq.init.body as string);
     expect(initBody.files).toEqual([
-      { name: 'index.html', size: 11, contentType: 'text/html' },
-      { name: 'app.js', size: 14, contentType: 'text/javascript' },
+      { name: 'index.html', size: 11, contentType: 'text/html; charset=utf-8' },
+      { name: 'app.js', size: 14, contentType: 'text/javascript; charset=utf-8' },
     ]);
   });
 
