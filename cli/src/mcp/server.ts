@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline/promises';
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
   decodeMcpFiles,
@@ -41,6 +42,28 @@ const asError = (err: unknown) => ({
   ],
 });
 
+/**
+ * Annotation presets — keep in step with the hosted server's copy in the
+ * monorepo (`apps/backend/src/mcp/remote-tools.ts`). Spec defaults for
+ * omitted fields are the conservative ones (destructive, open-world), so
+ * additive writes say `destructiveHint: false` explicitly; every tool
+ * operates only on the caller's Nippy account, hence `openWorldHint: false`.
+ */
+const READS: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
+const ADDS: ToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  openWorldHint: false,
+};
+// Reversible setting: same call twice lands the same state.
+const SETS: ToolAnnotations = { ...ADDS, idempotentHint: true };
+// Can overwrite or delete existing site content irreversibly.
+const OVERWRITES: ToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  openWorldHint: false,
+};
+
 const filesShape = z
   .array(
     z.object({
@@ -61,18 +84,23 @@ const filesShape = z
 export const buildServer = (client: NippyClient): McpServer => {
   const server = new McpServer({ name: 'nippy', version: VERSION });
 
-  server.tool(
+  server.registerTool(
     'publish_site',
-    'Publish files as a new website on nippy.site. Returns the live URL (no expiry). ' +
-      'For a single-page artifact, pass one file named index.html. Small binaries ' +
-      '(images, PDFs) go inline with encoding="base64". ' +
-      'The free plan hosts 1 live site (25 MB); errors state limits honestly — relay them.',
     {
-      files: filesShape,
-      name: z
-        .string()
-        .optional()
-        .describe('Requested address, e.g. "my-thing" → my-thing.nippy.site. Auto-suggested if omitted; may come back suffixed if taken.'),
+      title: 'Publish a new site',
+      annotations: ADDS,
+      description:
+        'Publish files as a new website on nippy.site. Returns the live URL (no expiry). ' +
+        'For a single-page artifact, pass one file named index.html. Small binaries ' +
+        '(images, PDFs) go inline with encoding="base64". ' +
+        'The free plan hosts 1 live site (25 MB); errors state limits honestly — relay them.',
+      inputSchema: {
+        files: filesShape,
+        name: z
+          .string()
+          .optional()
+          .describe('Requested address, e.g. "my-thing" → my-thing.nippy.site. Auto-suggested if omitted; may come back suffixed if taken.'),
+      },
     },
     async ({ files, name }) => {
       try {
@@ -95,15 +123,20 @@ export const buildServer = (client: NippyClient): McpServer => {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'update_site',
-    'Update files on an existing site in place — the URL stays the same. ' +
-      'Only the listed files change; pass deletePaths to remove files. Small ' +
-      'binaries go inline with encoding="base64".',
     {
-      siteId: z.string().describe('Site id from publish_site or list_sites'),
-      files: filesShape.optional(),
-      deletePaths: z.array(z.string()).optional(),
+      title: 'Update a site in place',
+      annotations: OVERWRITES,
+      description:
+        'Update files on an existing site in place — the URL stays the same. ' +
+        'Only the listed files change; pass deletePaths to remove files. Small ' +
+        'binaries go inline with encoding="base64".',
+      inputSchema: {
+        siteId: z.string().describe('Site id from publish_site or list_sites'),
+        files: filesShape.optional(),
+        deletePaths: z.array(z.string()).optional(),
+      },
     },
     async ({ siteId, files, deletePaths }) => {
       try {
@@ -140,10 +173,15 @@ export const buildServer = (client: NippyClient): McpServer => {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'list_sites',
-    'List the sites in this Nippy account with their URLs and status.',
-    {},
+    {
+      title: 'List sites',
+      annotations: READS,
+      description:
+        'List the sites in this Nippy account with their URLs and status.',
+      inputSchema: {},
+    },
     async () => {
       try {
         const sites = await client.listSites();
@@ -160,10 +198,14 @@ export const buildServer = (client: NippyClient): McpServer => {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'get_site_files',
-    'List the files currently on a site.',
-    { siteId: z.string() },
+    {
+      title: 'List site files',
+      annotations: READS,
+      description: 'List the files currently on a site.',
+      inputSchema: { siteId: z.string() },
+    },
     async ({ siteId }) => {
       try {
         return asText(await client.listSiteFiles(siteId));
@@ -173,10 +215,15 @@ export const buildServer = (client: NippyClient): McpServer => {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'read_site_file',
-    'Read a text file from a site (≤1 MB) — useful before editing it with update_site.',
-    { siteId: z.string(), path: z.string() },
+    {
+      title: 'Read a site file',
+      annotations: READS,
+      description:
+        'Read a text file from a site (≤1 MB) — useful before editing it with update_site.',
+      inputSchema: { siteId: z.string(), path: z.string() },
+    },
     async ({ siteId, path }) => {
       try {
         return asText(await client.readSiteFile(siteId, path));
@@ -186,10 +233,15 @@ export const buildServer = (client: NippyClient): McpServer => {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'check_site_name',
-    'Check whether a site name (subdomain of nippy.site) is available.',
-    { name: z.string() },
+    {
+      title: 'Check site-name availability',
+      annotations: READS,
+      description:
+        'Check whether a site name (subdomain of nippy.site) is available.',
+      inputSchema: { name: z.string() },
+    },
     async ({ name }) => {
       try {
         return asText(await client.checkName(name));
@@ -199,13 +251,17 @@ export const buildServer = (client: NippyClient): McpServer => {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'set_site_meta',
-    'Set the SEO title/description of a site (paid plans).',
     {
-      siteId: z.string(),
-      metaTitle: z.string().nullable().optional(),
-      metaDescription: z.string().nullable().optional(),
+      title: 'Set SEO metadata',
+      annotations: SETS,
+      description: 'Set the SEO title/description of a site (paid plans).',
+      inputSchema: {
+        siteId: z.string(),
+        metaTitle: z.string().nullable().optional(),
+        metaDescription: z.string().nullable().optional(),
+      },
     },
     async ({ siteId, metaTitle, metaDescription }) => {
       try {
@@ -217,10 +273,15 @@ export const buildServer = (client: NippyClient): McpServer => {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'set_site_password',
-    'Password-protect a site (paid plans). Visitors need the password to view it.',
-    { siteId: z.string(), password: z.string().min(1) },
+    {
+      title: 'Set a site password',
+      annotations: SETS,
+      description:
+        'Password-protect a site (paid plans). Visitors need the password to view it.',
+      inputSchema: { siteId: z.string(), password: z.string().min(1) },
+    },
     async ({ siteId, password }) => {
       try {
         await client.setPassword(siteId, password);
@@ -231,10 +292,14 @@ export const buildServer = (client: NippyClient): McpServer => {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'remove_site_password',
-    'Remove a site’s password protection.',
-    { siteId: z.string() },
+    {
+      title: 'Remove a site password',
+      annotations: SETS,
+      description: 'Remove a site’s password protection.',
+      inputSchema: { siteId: z.string() },
+    },
     async ({ siteId }) => {
       try {
         await client.removePassword(siteId);
@@ -245,10 +310,15 @@ export const buildServer = (client: NippyClient): McpServer => {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'set_search_indexing',
-    'Allow or disallow search engines indexing a site (opt-out is a paid feature).',
-    { siteId: z.string(), indexable: z.boolean() },
+    {
+      title: 'Set search-engine indexing',
+      annotations: SETS,
+      description:
+        'Allow or disallow search engines indexing a site (opt-out is a paid feature).',
+      inputSchema: { siteId: z.string(), indexable: z.boolean() },
+    },
     async ({ siteId, indexable }) => {
       try {
         await client.setIndexable(siteId, indexable);
@@ -259,13 +329,18 @@ export const buildServer = (client: NippyClient): McpServer => {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'get_site_analytics',
-    'Visitor analytics for a site over an ISO date range (paid plans).',
     {
-      siteId: z.string(),
-      from: z.string().describe('ISO date, e.g. 2026-06-01'),
-      to: z.string().describe('ISO date, e.g. 2026-07-01'),
+      title: 'Get site analytics',
+      annotations: READS,
+      description:
+        'Visitor analytics for a site over an ISO date range (paid plans).',
+      inputSchema: {
+        siteId: z.string(),
+        from: z.string().describe('ISO date, e.g. 2026-06-01'),
+        to: z.string().describe('ISO date, e.g. 2026-07-01'),
+      },
     },
     async ({ siteId, from, to }) => {
       try {

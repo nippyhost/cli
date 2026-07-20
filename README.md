@@ -30,6 +30,15 @@ nippy deploy ./photos --site henderson-wedding
 
 ## Use from Claude (MCP)
 
+**On claude.ai (or any client that takes a remote MCP server): no install.**
+Add a custom connector with the URL `https://api.nippy.host/mcp` — approval
+is the same OAuth consent screen as `nippy login` (Streamable HTTP,
+OAuth 2.1 + PKCE, dynamic client registration). The remote server has the
+same tools plus `start_upload` / `start_revision` / `finalize_upload` for
+files of any type and size.
+
+**Claude Desktop, Claude Code, or Cursor (local, stdio):**
+
 ```bash
 npx nippy-mcp                       # Claude Desktop
 npx nippy-mcp --client claude-code  # Claude Code
