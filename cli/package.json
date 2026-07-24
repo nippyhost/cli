@@ -1,6 +1,6 @@
 {
   "name": "@nippyhost/cli",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Publish sites to nippy.host from the terminal, CI, or Claude (via MCP). Drop a folder, get a link.",
   "keywords": [
     "nippy",
@@ -13,11 +13,11 @@
   "homepage": "https://nippy.host",
   "repository": {
     "type": "git",
-    "url": "https://github.com/nippyhost/cli"
+    "url": "git+https://github.com/nippyhost/cli.git"
   },
   "license": "MIT",
   "bin": {
-    "nippy": "./dist/bin.js"
+    "nippy": "dist/bin.js"
   },
   "files": [
     "dist",
