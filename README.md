@@ -34,8 +34,8 @@ nippy deploy ./photos --site henderson-wedding
 Add a custom connector with the URL `https://api.nippy.host/mcp` — approval
 is the same OAuth consent screen as `nippy login` (Streamable HTTP,
 OAuth 2.1 + PKCE, dynamic client registration). The remote server has the
-same tools plus `start_upload` / `start_revision` / `finalize_upload` for
-files of any type and size.
+same tools plus `start_upload` / `start_revision` / `finalize_upload` /
+`abort_upload` for files of any type and size.
 
 **Claude Desktop, Claude Code, or Cursor (local, stdio):**
 
@@ -47,10 +47,28 @@ npx nippy-mcp --client cursor      # Cursor
 
 Then just ask: *"publish this page on Nippy"*. Tools include `publish_site`,
 `update_site` (same URL, surgical file changes), `list_sites`,
-`read_site_file`, `check_site_name`, plus paid-plan tools for passwords,
-SEO meta, search-indexing, and visitor analytics. Small binaries (images,
-PDFs, fonts) go inline with `encoding: "base64"` — up to 4 MB per file,
-12 MB per call; use `nippy deploy` for anything bigger.
+`list_permanent_sites`, `read_site_file`, `check_site_name`, plus paid-plan
+tools for passwords, SEO meta, search-indexing, and visitor analytics. Small
+binaries (images, PDFs, fonts) go inline with `encoding: "base64"` — up to
+4 MB per file, 12 MB per call; use `nippy deploy` for anything bigger.
+
+### Previews
+
+Assistants iterate, and most drafts are throwaway — so publishing has two
+verbs. `publish_preview` puts a draft at `<slug>.preview.nippy.site`: it
+expires 24 hours after its last update, is never indexed, and **doesn't use
+up one of your site slots**. `update_preview` revises it (and resets the
+clock), `list_previews` shows what's active with time remaining, and
+`discard_preview` throws one away.
+
+When a draft is worth keeping, `promote` makes it permanent — either as a new
+site or by replacing an existing site's contents. The preview URL doesn't die:
+it becomes a permanent redirect to the site, so a link you already shared keeps
+working.
+
+`publish_site` is unchanged and still means "permanent, counts against your
+plan". Free accounts hold 5 active previews at a time; paid plans are
+unlimited.
 
 ## Use in CI
 

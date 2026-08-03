@@ -22,6 +22,8 @@ export class NippyError extends Error {
     readonly kind: NippyErrorKind,
     message: string,
     readonly status?: number,
+    /** API error-body extras callers can branch on without string-matching. */
+    readonly details: { code?: string; dimension?: string } = {},
   ) {
     super(message);
     this.name = 'NippyError';
@@ -32,6 +34,10 @@ interface ApiErrorBody {
   message?: string | string[];
   error?: string;
   statusCode?: number;
+  /** Stable machine code (e.g. PREVIEW_EXPIRED) on preview conflicts. */
+  code?: string;
+  /** Which plan limit a 402 hit (sites / previews / uploadBytes / …). */
+  dimension?: string;
 }
 
 const bodyMessage = (body: ApiErrorBody): string | undefined => {
@@ -68,6 +74,7 @@ export const toNippyError = async (err: unknown): Promise<NippyError> => {
           'plan-limit',
           `${detail ?? 'A plan limit was reached.'} See plans at https://nippy.host/pricing.`,
           status,
+          { dimension: body.dimension },
         );
       case 403: {
         const isScope =
@@ -93,6 +100,7 @@ export const toNippyError = async (err: unknown): Promise<NippyError> => {
           detail ??
             'Another update for this site is still in flight — wait for it to finish (or its 15-minute window to lapse) and retry.',
           status,
+          { code: body.code },
         );
       case 400:
         return new NippyError('validation', detail ?? 'Invalid request.', status);

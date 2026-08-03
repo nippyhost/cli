@@ -1,10 +1,14 @@
 import {
+  BillingApi,
   Configuration,
+  PreviewsApi,
   SitesApi,
   UploadsApi,
   type APIInitUploadResponse,
   type APIPresignedFile,
+  type APIPreview,
   type APISiteWithStats,
+  type APISubscriptionView,
 } from '@nippy/api-client-fetch';
 import { validateBatch } from '@nippy/upload-rules';
 
@@ -81,9 +85,22 @@ const prepare = (files: LocalFile[]): PreparedFile[] => {
  * upload choreography — `init` → presigned R2 PUTs → `finalize` (ADR 0001,
  * ADR 0033) — and maps failures to user-relayable `NippyError`s.
  */
+/** A finished preview deploy: the temporary URL plus its expiry. */
+export interface PreviewDeployResult {
+  previewId: string;
+  slug: string;
+  /** The temporary address, e.g. `https://calm-otter-42.preview.nippy.site`. */
+  url: string;
+  /** When the preview stops serving (24 h; every update resets it). */
+  expiresAt: Date;
+  filesUploaded: number;
+}
+
 export class NippyClient {
   private readonly sites: SitesApi;
   private readonly uploads: UploadsApi;
+  private readonly previews: PreviewsApi;
+  private readonly billing: BillingApi;
 
   constructor(options: NippyClientOptions) {
     const config = new Configuration({
@@ -96,6 +113,8 @@ export class NippyClient {
     });
     this.sites = new SitesApi(config);
     this.uploads = new UploadsApi(config);
+    this.previews = new PreviewsApi(config);
+    this.billing = new BillingApi(config);
   }
 
   /** Publishes a brand-new site. The name may come back suffixed (`-2`). */
@@ -301,6 +320,168 @@ export class NippyClient {
         to: range.to,
         ...(range.interval ? { interval: range.interval } : {}),
       } as never);
+    } catch (err) {
+      throw await toNippyError(err);
+    }
+  }
+
+  /** Publishes a temporary preview at a server-assigned random address. */
+  async createPreview(files: LocalFile[]): Promise<PreviewDeployResult> {
+    const prepared = prepare(files);
+    try {
+      const init = await this.previews.previewsControllerInitUpload({
+        initPreviewUploadDto: {
+          files: prepared.map((f) => ({
+            name: f.path,
+            size: f.bytes.byteLength,
+            contentType: f.contentType,
+          })),
+        },
+      });
+      await this.pump(init.files, prepared);
+      const done = await this.previews.previewsControllerFinalizeUpload({
+        finalizePreviewUploadDto: { uploadBatchId: init.uploadBatchId },
+      });
+      return {
+        previewId: done.previewId,
+        slug: done.slug,
+        url: done.url,
+        expiresAt: done.expiresAt,
+        filesUploaded: prepared.length,
+      };
+    } catch (err) {
+      throw await toNippyError(err);
+    }
+  }
+
+  /**
+   * Updates a preview in place (same URL, expiry clock resets): upserts the
+   * given files and deletes the given paths in one revision.
+   */
+  async updatePreview(
+    previewId: string,
+    files: LocalFile[],
+    deletePaths: string[] = [],
+  ): Promise<PreviewDeployResult> {
+    const prepared = prepare(files);
+    try {
+      const init = await this.previews.previewsControllerInitRevision({
+        id: previewId,
+        initPreviewRevisionDto: {
+          upserts: prepared.map((f) => ({
+            name: f.path,
+            size: f.bytes.byteLength,
+            contentType: f.contentType,
+          })),
+          deletes: deletePaths,
+        },
+      });
+      await this.pump(init.files, prepared);
+      const done = await this.previews.previewsControllerFinalizeRevision({
+        id: previewId,
+        batchId: init.uploadBatchId,
+      });
+      return {
+        previewId: done.previewId,
+        slug: done.slug,
+        url: done.url,
+        expiresAt: done.expiresAt,
+        filesUploaded: prepared.length,
+      };
+    } catch (err) {
+      throw await toNippyError(err);
+    }
+  }
+
+  /** Every preview on the account, newest first — all states. */
+  async listPreviews(): Promise<APIPreview[]> {
+    try {
+      return (await this.previews.previewsControllerList()).data;
+    } catch (err) {
+      throw await toNippyError(err);
+    }
+  }
+
+  /** Discards a preview immediately (refused for promoted previews). */
+  async discardPreview(previewId: string): Promise<void> {
+    try {
+      await this.previews.previewsControllerDiscard({ id: previewId });
+    } catch (err) {
+      throw await toNippyError(err);
+    }
+  }
+
+  /** Lists the files a preview serves (live, or expired within grace). */
+  async listPreviewFiles(
+    previewId: string,
+  ): Promise<{ path: string; size: number }[]> {
+    try {
+      return (
+        await this.previews.previewsControllerListFiles({ id: previewId })
+      ).files;
+    } catch (err) {
+      throw await toNippyError(err);
+    }
+  }
+
+  /** Reads one preview file (manifest-gated, ≤1 MB). */
+  async readPreviewFile(previewId: string, path: string): Promise<string> {
+    try {
+      return (
+        await this.previews.previewsControllerFileContent({
+          id: previewId,
+          path,
+        })
+      ).content;
+    } catch (err) {
+      throw await toNippyError(err);
+    }
+  }
+
+  /**
+   * Makes a preview permanent: `name` mints a new site, `siteId` replaces an
+   * existing site's content. The preview URL becomes a permanent redirect.
+   */
+  async promotePreview(
+    previewId: string,
+    target: { name?: string; siteId?: string },
+  ): Promise<{
+    siteId: string;
+    subdomain: string;
+    url: string;
+    status: string;
+    previewUrl: string;
+  }> {
+    try {
+      return await this.previews.previewsControllerPromote({
+        id: previewId,
+        promotePreviewDto: { name: target.name, siteId: target.siteId },
+      });
+    } catch (err) {
+      throw await toNippyError(err);
+    }
+  }
+
+  /** Aborts a pending upload batch (site or, with previewBatch, preview). */
+  async abortUpload(
+    batchId: string,
+    opts: { previewBatch?: boolean } = {},
+  ): Promise<void> {
+    try {
+      if (opts.previewBatch) {
+        await this.previews.previewsControllerAbortUpload({ batchId });
+      } else {
+        await this.uploads.authenticatedUploadsControllerAbort({ batchId });
+      }
+    } catch (err) {
+      throw await toNippyError(err);
+    }
+  }
+
+  /** The account's plan, limits, and live usage (quota envelope source). */
+  async getSubscription(): Promise<APISubscriptionView> {
+    try {
+      return await this.billing.billingControllerGetSubscription();
     } catch (err) {
       throw await toNippyError(err);
     }
