@@ -1,5 +1,7 @@
 # @nippyhost/cli
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-nippyhost-cli-779a85ec/badge.svg)](https://www.tensorblock.co/mcp/servers/github-nippyhost-cli-779a85ec)
+
 Publish websites to [nippy.host](https://nippy.host) from the terminal, CI,
 or Claude. Drop a folder, get a link — photos become a gallery, files become
 a download page, sites just work. Links don't expire.
